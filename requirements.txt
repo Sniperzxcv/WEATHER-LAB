@@ -1,0 +1,7 @@
+customtkinter>=5.2
+numpy
+pandas
+scikit-learn>=1.1
+matplotlib
+requests
+pillow
