@@ -42,6 +42,11 @@ def test_local_time_and_words():
     assert astro.local_now(0.0, now).hour == 12
     assert astro.local_now(90.0, now).hour == 18
     assert astro.local_now(-120.0, now).hour == 4
+    assert astro.local_now(123.7, now).hour == 20                              # Tangub by longitude: whole hours only
+    assert astro.local_now(123.7, now, tz="Asia/Manila").hour == 20
+    assert astro.local_now(123.7, now, tz="Asia/Manila").minute == 0           # exactly Manila time, not UTC+8:15
+    assert astro.local_now(123.7, now, country="Philippines").minute == 0
+    assert astro.local_now(0.0, now, tz="Not/AZone").hour == 12                # bad zone falls back
     assert astro.describe_wind(5) == "Light air" and astro.describe_wind(100) == "Strong gale"
     assert astro.describe_humidity(20) == "Dry" and astro.describe_humidity(90) == "Very humid"
 

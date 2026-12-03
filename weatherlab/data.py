@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS locations(
     lat REAL NOT NULL,
     lon REAL NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    timezone TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS readings(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -130,6 +131,8 @@ class Store:
             c.executescript(_SCHEMA)
             if "updated_at" not in {r["name"] for r in c.execute("PRAGMA table_info(readings)")}:
                 c.execute("ALTER TABLE readings ADD COLUMN updated_at TEXT")      # databases made before change-tracking
+            if "timezone" not in {r["name"] for r in c.execute("PRAGMA table_info(locations)")}:
+                c.execute("ALTER TABLE locations ADD COLUMN timezone TEXT NOT NULL DEFAULT ''")   # IANA zone, filled on refresh
             if seed and c.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0:
                 c.executemany(
                     "INSERT INTO locations(name,country,lat,lon,notes) VALUES(?,?,?,?,?)", SEED_LOCATIONS)
@@ -192,10 +195,14 @@ class Store:
         name, lat, lon = self._check_location(name, lat, lon)
         try:
             with self._conn() as c:
-                c.execute("UPDATE locations SET name=?,country=?,lat=?,lon=?,notes=? WHERE id=?",
+                c.execute("UPDATE locations SET name=?,country=?,lat=?,lon=?,notes=?,timezone='' WHERE id=?",   # zone is re-detected
                           (name, country.strip(), lat, lon, notes.strip(), loc_id))
         except sqlite3.IntegrityError:
             raise ValueError(f"A location named '{name}' already exists") from None
+
+    def set_timezone(self, loc_id, tz: str) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE locations SET timezone=? WHERE id=?", (tz or "", loc_id))
 
     def delete_location(self, loc_id) -> None:
         with self._conn() as c:
@@ -393,13 +400,22 @@ def fetch_history(lat: float, lon: float, days: int = HISTORY_DAYS, start: dt.da
     js = _get_json("https://api.open-meteo.com/v1/forecast", {
         "latitude": lat, "longitude": lon, "daily": daily, "past_days": 10, "forecast_days": 1, "timezone": "auto"})
     recent = _om_frame(js)
+    tz = js.get("timezone", "")
     recent = recent[(recent["date"] > arch_end.isoformat()) & (recent["date"] <= end.isoformat())
                     & (recent["date"] >= start.isoformat())]
     parts.append(recent)
     df = pd.concat(parts).drop_duplicates("date", keep="first").sort_values("date").reset_index(drop=True)
     if df.empty or df[VARS].isna().all(axis=None):
         raise RuntimeError("Open-Meteo returned no data")
+    df.attrs["timezone"] = tz
     return df
+
+
+def fetch_timezone(lat: float, lon: float) -> str:
+    """The IANA time zone of a point (e.g. 'Asia/Manila') from Open-Meteo; '' if unknown."""
+    js = _get_json("https://api.open-meteo.com/v1/forecast", {
+        "latitude": lat, "longitude": lon, "daily": "temperature_2m_max", "forecast_days": 1, "timezone": "auto"})
+    return js.get("timezone", "") or ""
 
 
 def synthetic_history(lat: float, lon: float, days: int = 365) -> pd.DataFrame:
@@ -473,5 +489,7 @@ def refresh_location(store: Store, loc_id: int, days: int = HISTORY_DAYS, progre
             return {"source": "synthetic", "rows": n, "changed": n, "error": str(exc)}
         return {"source": "none", "rows": 0, "changed": 0, "error": str(exc)}
     store.clear_source(loc_id, "synthetic")
+    if df.attrs.get("timezone"):
+        store.set_timezone(loc_id, df.attrs["timezone"])
     changed = store.upsert_readings(loc_id, df, "api")
     return {"source": "api", "rows": len(df), "changed": changed, "error": None}

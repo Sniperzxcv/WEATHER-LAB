@@ -88,8 +88,8 @@ chosen.
 The banner's left panel also shows **wind** (daily max, km/h, with a Beaufort-style word), **humidity**, the
 **local time** at the selected location and the **moon** - phase name, how much of it is lit and which side (the lit
 side flips between the northern and southern hemisphere). Wind and humidity describe the same day as the headline
-temperature (tomorrow's forecast, or the last observation while the models train). The local time is solar time from
-the location's longitude, so it ignores time-zone borders and daylight saving; the moon phase is computed offline.
+temperature (tomorrow's forecast, or the last observation while the models train). The local time uses the location's real time zone (saved from Open-Meteo on the first refresh, so daylight saving
+is handled; e.g. Tangub shows Manila time); the moon phase is computed offline.
 
 Things to try:
 

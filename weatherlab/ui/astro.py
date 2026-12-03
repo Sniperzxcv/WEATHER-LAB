@@ -1,7 +1,7 @@
 """Small astronomy / wording helpers for the hero banner: moon phase, local time, wind + humidity wording.
 
-No dependencies and no network: the moon phase comes from the mean synodic month (accurate to well under
-a day, plenty for a phase icon) and the local time from the location's longitude.
+Stdlib only, no network: the moon phase comes from the mean synodic month (accurate to well under
+a day, plenty for a phase icon) and the local time from the location's time zone.
 """
 from __future__ import annotations
 
@@ -60,13 +60,26 @@ def moon_polygon(phase: float, lit_on_right: bool, r: float, cx: float = 0.0, cy
     return pts
 
 
-def local_now(lon: float, now: dt.datetime | None = None) -> dt.datetime:
-    """Approximate local clock time at longitude `lon` (solar time rounded to the nearest 15-minute step).
+# single-zone countries, used only until the real zone has been fetched from Open-Meteo
+COUNTRY_TZ = {"philippines": "Asia/Manila", "japan": "Asia/Tokyo", "south korea": "Asia/Seoul", "singapore": "Asia/Singapore",
+              "thailand": "Asia/Bangkok", "vietnam": "Asia/Ho_Chi_Minh", "india": "Asia/Kolkata", "united kingdom": "Europe/London",
+              "ireland": "Europe/Dublin", "taiwan": "Asia/Taipei", "malaysia": "Asia/Kuala_Lumpur", "new zealand": "Pacific/Auckland"}
 
-    The app stores no time zone per place, so this ignores political zone borders and daylight saving."""
+
+def local_now(lon: float, now: dt.datetime | None = None, tz: str = "", country: str = "") -> dt.datetime:
+    """Local clock time (naive) for a place.
+
+    Uses its IANA zone (`tz`, e.g. "Asia/Manila", which handles daylight saving), else a single-zone country's zone,
+    else the whole-hour offset nearest its longitude - only a rough guess, which is why the zone is fetched."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    offset = round(lon / 15.0 * 4) / 4                        # hours, quarter-hour steps
-    return (now + dt.timedelta(hours=offset)).replace(tzinfo=None)
+    zone = tz or COUNTRY_TZ.get((country or "").strip().lower(), "")
+    if zone:
+        try:
+            from zoneinfo import ZoneInfo
+            return now.astimezone(ZoneInfo(zone)).replace(tzinfo=None)
+        except Exception:  # noqa: BLE001 - unknown zone name or no tz database on this machine
+            pass
+    return (now + dt.timedelta(hours=round(lon / 15.0))).replace(tzinfo=None)
 
 
 def describe_wind(kmh: float) -> str:

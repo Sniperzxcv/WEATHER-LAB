@@ -13,6 +13,8 @@ import datetime as dt
 import customtkinter as ctk
 import pandas as pd
 
+import weatherlab as wc
+
 from .icons import KIND_FOR_MOOD, ui_icon
 from .theme import MOOD_TEXT, SEVERE, effective_precip, mood_from_weather
 from .astro import describe_humidity, describe_wind, local_now, moon_info
@@ -47,6 +49,7 @@ class MoodMixin:
                                   fg_color="transparent", text_color=T["text"])
         sc.add_window(self.badge, lambda W, H: (W - 144, 39), "e")
         self.badge_kind = None
+        self._tz_tried = set()
         self._tick_clock()
 
     def _tick_clock(self):
@@ -55,13 +58,22 @@ class MoodMixin:
         self.after(20000, self._tick_clock)
 
     def update_clock(self):
-        """Local time at the selected location (solar time from its longitude) and the moon phase."""
+        """Local time at the selected location (from its time zone) and the moon phase."""
         loc = self.current_loc() if getattr(self, "loc_id", None) else None
         if loc is None:
             self.scene.set_time("–", "")
             self.scene.set_moon(None, True, "–", "")
             return
-        now = local_now(float(loc["lon"]))
+        lid, lat, lon = loc["id"], float(loc["lat"]), float(loc["lon"])
+        if not loc.get("timezone") and (lid, lat, lon) not in self._tz_tried:
+            self._tz_tried.add((lid, lat, lon))       # one background lookup per place per session
+
+            def saved(tz, lid=lid):
+                if tz:
+                    self.store.set_timezone(lid, tz)
+                    self.update_clock()
+            self.run_bg(lambda: wc.fetch_timezone(lat, lon), saved, lambda _e: None)
+        now = local_now(float(loc["lon"]), tz=loc.get("timezone", ""), country=loc.get("country", ""))
         self.scene.set_time(f"{now:%H:%M}", f"{now:%a %d %b}")
         m = moon_info(dt.datetime.now(dt.timezone.utc), float(loc["lat"]))
         self.scene.set_moon(m["phase"], m["lit_on_right"], m["name"], f"{m['lit'] * 100:.0f}% lit · {m['side']}")
